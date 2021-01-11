@@ -70,7 +70,6 @@ ART 虚拟机在库函数的基础上封装了六种内存分配器供虚拟机�
 
 <img src="https://zkwlx.github.io/HiMem/docs/oom1.png" width="800" alt="进程内存布局" align=center />
 
-
 其中 **[art/runtime/runtime.cc](https://cs.android.com/android/platform/superproject/+/master:art/runtime/runtime.cc?q=Ljava%2Flang%2FOutOfMemoryError;)** 里的三处分别是栈溢出、OOM 抛出两次、Exception 类分配失败的特殊情况，这里不做分析。
 而 **art/runtime/string_builder_append.cc** 是字符数组大小超过 int32 的最大范围时主动抛出的 OOMError，也不常见。
 **art/dex2oat/driver/compiler_driver.cc** 是执行 dex2oat 时 抛出的 OOMError，同样不常见。
@@ -126,7 +125,9 @@ ThreadMapping __allocate_thread_mapping(size_t stack_size, size_t stack_guard_si
 
 #### HiMem 原理
 HiMem 是针对 Android 系统开发的内存使用监控与分析套件，目前支持 mmap/munmap/malloc/calloc/realloc/free 等库函数的监控，同时提供高性能的 Java 层和 Native 层调用栈捕获能力，整体架构如下图。
-![62d7d1845c0390936d86b734961a758d.png](evernotecid://7E82FD8C-3F83-4ED0-85FE-444FDA330599/appyinxiangcom/17779727/ENResource/p1467)@w=800
+
+<img src="https://zkwlx.github.io/HiMem/docs/himem1.png" width="800" alt="HiMem 架构" align=center />
+
 从图中可以看出 HiMem 核心主要有三点：Hook 内存分配的库函数；捕获堆栈从而追踪调用来源；日志分析。
 ##### 库函数 HOOK
 由于 mmap 等内存分配函数都是 libc 提供的库函数，所以采用稳定性较高的 GOT/PLT Hook 方案即可满足需求，该方案的开源实现很多，最终选择使用业内比较成熟的爱奇艺开源的 [xHook](https://github.com/iqiyi/xHook)。
@@ -134,7 +135,9 @@ GOT/PLT Hook 的原理简单来说就是通过修改加载到内存中的 ELF（
 实践过程中遇到两个严重的问题，一是无法 hook APK 里自带的 so 库，二是无法 hook 线程退出的 munmap 行为。
 ###### 无法 hook APK 自带 so 文件
 通过 /proc/pid/maps 文件可以查看进程中所有内存映射的地址、权限、文件等信息，Android 系统将 so 库加载到内存是通过 dlopen() 实现，而 dlopen 会将 so 库 mmap 到内存中，但 APK 中的 so 库不是这样，他是直接将 base.apk 文件映射到内存中，如下图：
-![0df2e92c42ec44693918757488c99f45.png](evernotecid://7E82FD8C-3F83-4ED0-85FE-444FDA330599/appyinxiangcom/17779727/ENResource/p1470)
+
+<img src="https://zkwlx.github.io/HiMem/docs/maps.png" width="900" alt="maps 示例" align=center />
+
 由于 xHook 也是通过 /proc/pid/maps 查找需要 hook 的 so 库的基地址，所以自然会忽略 base.apk，也就无法 hook APK 中的 so 库。
 解决办法是使用 [dl_iterate_phdr](https://man7.org/linux/man-pages/man3/dl_iterate_phdr.3.html) 函数，该函数会遍历所有已经加载过的共享库，并将共享库的信息传递给 callback，这样同样可以拿到 so 库的基地址。
 ###### 无法 hook 线程退出的 munmap
