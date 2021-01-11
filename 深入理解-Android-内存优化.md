@@ -49,7 +49,7 @@ malloc 系列函数内部会管理一系列内存块对象，分配和释放首�
 
 #### Android 与 Linux 在内存管理上的区别
 ##### 交换空间 Swap
-早期 Android 系统没有 swap，因为在 Android 上存储器频繁写入会缩短存储媒介的寿命。但在 Android 4.4 版本增加了内核交换守护进程（kswapd）和 zRAM，其目的是实现一个内存 Swap，简单说就是在内存开辟一块 swap 空间，内存不足时将缓存的脏页压缩并移动到 zRAM 区（时间换空间）。
+早期 Android 系统没有 swap，因为移动设备上的存储器比较脆弱，频繁写入会缩短存储媒介的寿命。但在 Android 4.4 版本增加了内核交换守护进程（kswapd）和 zRAM，其目的是实现一个内存 Swap，简单说就是在内存中开辟一块 swap 空间，内存不足时将缓存的脏页压缩并移动到 zRAM 区（时间换空间）。
 ##### Low Memory Killer
 Android 系统会尽量在内存中保留运行的应用进程，但内存不足时 LMK 会根据 /proc/pid/oom_score 评分选择杀掉进程。Linux 虽然也有类似机制，但很少被触发，因为 Linux 有很大的 Swap 空间用于页交换。
 ##### ART 层的内存分配
@@ -65,7 +65,7 @@ ART 虚拟机在库函数的基础上封装了六种内存分配器供虚拟机�
 使用哪种分配器取决于使用哪种垃圾回收器，例如 CMS 对应的就是 RosAllocSpace。
 
 #### 什么是 OutOfMemoryError
-内存占用并不是越低越好，充分的利用内存可以提升应用的各方面性能，我们要优化的是不合理的内存占用，不合理的内存占用导致的最直接的问题就是 OutOfMemoryError 崩溃。
+内存占用并不是越低越好，充分的利用内存可以提升应用的各方面性能，我们要优化的是不合理的内存占用，不合理的内存占用导致的最直接的问题就是 OutOfMemoryError 崩溃，下面看下 Java 层的 OutOfMemoryError 是怎样触发的。
 翻看 ART 源码会发现，触发 OOM 异常的入口比较固定，如图所示：
 
 <img src="https://zkwlx.github.io/HiMem/docs/oom1.png" width="800" alt="进程内存布局" align=center />
