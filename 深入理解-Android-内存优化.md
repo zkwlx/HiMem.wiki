@@ -71,8 +71,8 @@ ART 虚拟机在库函数的基础上封装了六种内存分配器供虚拟机�
 <img src="https://zkwlx.github.io/HiMem/docs/oom1.png" width="800" alt="进程内存布局" align=center />
 
 其中 **[art/runtime/runtime.cc](https://cs.android.com/android/platform/superproject/+/master:art/runtime/runtime.cc?q=Ljava%2Flang%2FOutOfMemoryError;)** 里的三处分别是栈溢出、OOM 抛出两次、Exception 类分配失败的特殊情况，这里不做分析。
-而 **art/runtime/string_builder_append.cc** 是字符数组大小超过 int32 的最大范围时主动抛出的 OOMError，也不常见。
-**art/dex2oat/driver/compiler_driver.cc** 是执行 dex2oat 时 抛出的 OOMError，同样不常见。
+而 **art/runtime/string_builder_append.cc** 是字符数组大小超过 int32 的最大范围时主动抛出的 OOM，也不常见。
+**art/dex2oat/driver/compiler_driver.cc** 是执行 dex2oat 时抛出的 OOM，同样不常见。
 下面重点分析下 **[art/runtime/thread.cc](https://cs.android.com/android/platform/superproject/+/master:art/runtime/thread.cc?q=Ljava%2Flang%2FOutOfMemoryError;)**。
 C++ 层的 Thread 封装了一个 throw oom 的方法 Thread::ThrowOutOfMemoryError(const char* msg)，这个方法主要两处在用：创建线程时发生 OOM；其他任何地方申请内存失败时需要基于线程抛出的 OOM。
 下面从源码中找两处典型的例子，首先看下创建线程失败的例子：
@@ -113,7 +113,7 @@ ThreadMapping __allocate_thread_mapping(size_t stack_size, size_t stack_guard_si
 }
 ```
 可以看到子线程的栈空间是通过 mmap 申请的，如果虚拟内存不足会失败，并打印一条我们熟悉的 log：`libc : pthread_create failed: couldn't allocate 1085440-bytes mapped space: Out of memory`。到此我们知道了创建线程发生 OOM 的原因。
-刚才说到除了创建线程，Thread::ThrowOutOfMemoryError 方法还有其他地方会用到，最典型的就是 [art/runtime/gc/heap.cc](https://cs.android.com/android/platform/superproject/+/master:art/runtime/gc/heap.cc;l=1408;drc=master?q=Ljava%2Flang%2FOutOfMemoryError;)，通过 heap.cc 的路径可以猜到这个类是 ART 虚拟机的堆内存管理模块，包括分配和 GC。源码逻辑比较复就不贴了，简单总结就是如果 Heap 分配内存异常，则手动触发一次 GC 再尝试分配（这里的分配方式就是上文介绍的那几种分配器），如果还失败就会调用当前线程的 Thread::ThrowOutOfMemoryError 方法，其 msg 同样是我们熟悉的：`Failed to allocate a 3855012 byte allocation with 3329480 free bytes and 3MB until OOM`。
+刚才说到除了创建线程，Thread::ThrowOutOfMemoryError 方法还有其他地方会用到，最典型的就是 [art/runtime/gc/heap.cc](https://cs.android.com/android/platform/superproject/+/master:art/runtime/gc/heap.cc;l=1408;drc=master?q=Ljava%2Flang%2FOutOfMemoryError;)，通过 heap.cc 的路径可以猜到这个类是 ART 虚拟机的堆内存管理模块，包括分配和 GC。源码逻辑比较复杂就不贴了，简单总结就是如果 Heap 分配内存异常，则手动触发一次 GC 再尝试分配（这里的分配方式就是上文介绍的那几种分配器），如果还失败就会调用当前线程的 Thread::ThrowOutOfMemoryError 方法，其 msg 同样是我们熟悉的：`Failed to allocate a 3855012 byte allocation with 3329480 free bytes and 3MB until OOM`。
 下面做个总结，OutOfMemoryError 异常原因有三大类：
 
 1. 申请的数量超出阈值
@@ -159,7 +159,7 @@ void pthread_exit(void* return_value) {
     }
 }
 ```
-pthread_exit() 包含各种清理逻辑，如相关对象的析构、munmap 之前申请的信号处理栈等内存（这些内存很小 1KB 级别），维度没发现栈空间的 munmap，但找到一处可疑的地方 `_exit_with_stack_teardown(thread->mmap_base, thread->mmap_size)`，这里的参数 mmap_base 是栈的基地址，mmap_size 则是栈大小，继续跟进：
+pthread_exit() 包含各种清理逻辑，如相关对象的析构、munmap 之前申请的信号处理栈等内存（这些内存很小 1KB 级别），唯独没发现栈空间的 munmap，但找到一处可疑的地方 `_exit_with_stack_teardown(thread->mmap_base, thread->mmap_size)`，这里的参数 mmap_base 是栈的基地址，mmap_size 则是栈大小，继续跟进：
 ``` arm
 // void _exit_with_stack_teardown(void* stackBase, size_t stackSize)
 ENTRY_PRIVATE(_exit_with_stack_teardown)
