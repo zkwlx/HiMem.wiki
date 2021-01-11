@@ -226,7 +226,7 @@ void my_pthread_exit(void *return_value) {
 到此，这两个问题算是比较圆满到的解决了。
 通过 hook 可以得知哪些地址分配或释放了多少内存，但不知道分配来源是哪，所以下一步要做的就是获取分配内存时的调用栈。
 ##### 快速捕获堆栈
-Java 层获取线程调用栈虽然很方便，但不适合 HiMem，一方面是性能原因，虽然获取自己线程的调用栈不用挂起线程（获取其他线程栈就需要挂起），但 mmap 的回调很频繁，而 Java 层又是通过 Native 实现获取调用栈的，所以需要两次 JNI 调用，性能可想而知；另一方面也是最重要的，稳定性很差，在实验中不是递归栈溢出，就是段错误。那有没有只在 Native 层就可以获取 Java 栈的方案，Facebook 的 [prolifo](https://github.com/facebookincubator/profilo) 给出了答案。
+Java 层获取线程调用栈虽然很方便，但不适合 HiMem，一方面是性能原因，虽然获取自己线程的调用栈不用挂起线程（获取其他线程栈就需要挂起），但 mmap 的回调很频繁，而 Java 层又是通过 Native 实现获取调用栈的，所以需要两次 JNI 调用，性能可想而知；另一方面也是最重要的，稳定性很差，在实验中不是递归栈溢出就是段错误。那有没有只在 Native 层就可以获取 Java 栈的方案，Facebook 的 [prolifo](https://github.com/facebookincubator/profilo) 给出了答案。
 在介绍 profilo 的实现原理之前，先看下 ART 是如何实现获取 Java 调用栈的。
 
 
