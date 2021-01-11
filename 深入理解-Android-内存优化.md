@@ -33,12 +33,16 @@ Android 应用的内存优化一直是工程师们关心的主题之一，本文
 
 应用进程对内存的操作都是针对虚拟内存的，操作系统会择机（缺页中断）分配物理内存对应到虚拟内存，所以下文所说的内存都是指虚拟内存。
 一个应用启动后的内存布局如下图：
-![进程内存布局](https://zkwlx.github.io/HiMem/docs/memory1.png)
+
+<img src="https://zkwlx.github.io/HiMem/docs/memory1.png" height="500" alt="进程内存布局" align=center />
+
 其中 .bss .data .text 段是二进制可执行文件加载到内存所占的空间，用户栈由系统控制，运行时堆和内存映射区则是运行时应用动态分配的内存，所以通常来说内存优化主要是针对运行时堆和内存映射区的优化。
 #### 如何分配内存
 应用通过 libc.so 提供的库函数行内存分配，例如：mmap/munmap、malloc/calloc/realloc/free、brk/sbrk 等，而这些库函数又是通过系统调用 mmap/munmap、brk/sbrk 实现。
 这些调用根据自己的算法作用到进程内存的不同区域，总结如下图：
-![5c8a2d2191330d73e28dd74fa35c5057.png](evernotecid://7E82FD8C-3F83-4ED0-85FE-444FDA330599/appyinxiangcom/17779727/ENResource/p1465)@h=450
+
+<img src="https://zkwlx.github.io/HiMem/docs/memory2.png" height="500" alt="进程分配内存" align=center />
+
 其中 mmap 函数只是在虚拟内存地址上映射，并不一定真正分配物理内存，只有当真正需要时（缺页中断）才申请物理内存。
 malloc 系列函数内部会管理一系列内存块对象，分配和释放首先作用在块对象上，当没有空闲块时才通过系统调用申请内存，malloc 函数同时支持 mmap 和 brk 两种申请方式，当分配大块内存时（默认大于 256KB）使用 mmap，其他情况使用 brk。
 > 这里没有讨论虚拟机的内存分配，因为其本质上也是通过库函数实现，只是在库函数上面又封装了一系列分配器。
@@ -63,7 +67,10 @@ ART 虚拟机在库函数的基础上封装了六种内存分配器供虚拟机�
 #### 什么是 OutOfMemoryError
 内存占用并不是越低越好，充分的利用内存可以提升应用的各方面性能，我们要优化的是不合理的内存占用，不合理的内存占用导致的最直接的问题就是 OutOfMemoryError 崩溃。
 翻看 ART 源码会发现，触发 OOM 异常的入口比较固定，如图所示：
-![6b2f16590a717732b44b600be075865d.png](evernotecid://7E82FD8C-3F83-4ED0-85FE-444FDA330599/appyinxiangcom/17779727/ENResource/p1466)@w=800
+
+<img src="https://zkwlx.github.io/HiMem/docs/oom1.png" width="800" alt="进程内存布局" align=center />
+
+
 其中 **[art/runtime/runtime.cc](https://cs.android.com/android/platform/superproject/+/master:art/runtime/runtime.cc?q=Ljava%2Flang%2FOutOfMemoryError;)** 里的三处分别是栈溢出、OOM 抛出两次、Exception 类分配失败的特殊情况，这里不做分析。
 而 **art/runtime/string_builder_append.cc** 是字符数组大小超过 int32 的最大范围时主动抛出的 OOMError，也不常见。
 **art/dex2oat/driver/compiler_driver.cc** 是执行 dex2oat 时 抛出的 OOMError，同样不常见。
