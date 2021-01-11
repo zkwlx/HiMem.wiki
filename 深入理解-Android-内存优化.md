@@ -1,10 +1,15 @@
 #### 目录
-[前言](#前言)  
-[应用在内存中的布局](#应用在内存中的布局) 
+* [前言](#前言)  
+* [内存中的布局](#内存中的布局) 
+* [如何分配内存](#如何分配内存)  
+* [Android 与 Linux 在内存管理上的区别](#Android 与 Linux 在内存管理上的区别)  
+* * [交换空间 Swap](#交换空间 Swap)  
+* * [Low Memory Killer](#Low Memory Killer)  
+* * []()
 
 #### 前言
 Android 应用的内存优化一直是工程师们关心的主题之一，本文是笔者对近期优化工作的心得总结，希望能够帮助到大家。
-#### 应用在内存中的布局
+#### 内存中的布局
 首先我们先看下应用是如何启动的：
 
 1. 用户在 Launcher 中点击一个应用，触发一个 startActivity() 操作
@@ -19,7 +24,7 @@ Android 应用的内存优化一直是工程师们关心的主题之一，本文
 一个应用启动后的内存布局如下图：
 ![9a1adb5ae8f3dee5f81e4d8e4daa3c10.png](evernotecid://7E82FD8C-3F83-4ED0-85FE-444FDA330599/appyinxiangcom/17779727/ENResource/p1464)@h=400
 其中 .bss .data .text 段是二进制可执行文件加载到内存所占的空间，用户栈由系统控制，运行时堆和内存映射区则是运行时应用动态分配的内存，所以通常来说内存优化主要是针对运行时堆和内存映射区的优化。
-#### 应用如何分配内存
+#### 如何分配内存
 应用通过 libc.so 提供的库函数行内存分配，例如：mmap/munmap、malloc/calloc/realloc/free、brk/sbrk 等，而这些库函数又是通过系统调用 mmap/munmap、brk/sbrk 实现。
 这些调用根据自己的算法作用到进程内存的不同区域，总结如下图：
 ![5c8a2d2191330d73e28dd74fa35c5057.png](evernotecid://7E82FD8C-3F83-4ED0-85FE-444FDA330599/appyinxiangcom/17779727/ENResource/p1465)@h=450
