@@ -1,11 +1,22 @@
 #### 目录
 * [前言](#前言)  
-* [内存中的布局](#内存中的布局) 
+* [内存中的布局](#内存中的布局)  
 * [如何分配内存](#如何分配内存)  
-* [Android 与 Linux 在内存管理上的区别](#Android 与 Linux 在内存管理上的区别)  
-* * [交换空间 Swap](#交换空间 Swap)  
-* * [Low Memory Killer](#Low Memory Killer)  
-* * []()
+* [Android 与 Linux 在内存管理上的区别](#Android-与-Linux-在内存管理上的区别)  
+  * [交换空间 Swap](#交换空间-Swap) 
+  * [Low Memory Killer](#Low-Memory-Killer) 
+  * [ART 层的内存分配](#ART-层的内存分配)
+* [什么是 OutOfMemoryError](#什么是-OutOfMemoryError)  
+* [HiMem 原理](#HiMem-原理)  
+  * [库函数 HOOK](#库函数-HOOK)  
+    * [无法 hook APK 自带 so 文件](#无法-hook-APK-自带-so-文件)  
+    * [无法 hook 线程退出的 munmap](#无法-hook-线程退出的-munmap)  
+  * [快速捕获堆栈](#快速捕获堆栈)  
+  * [日志解析](#日志解析)  
+* [案例分析](#案例分析)  
+  * [案例一：数据库 CursorWIndow](#案例一：数据库-CursorWIndow)  
+  * [案例二：获取应用列表](#案例二：获取应用列表)
+* [参考](#参考)  
 
 #### 前言
 Android 应用的内存优化一直是工程师们关心的主题之一，本文是笔者对近期优化工作的心得总结，希望能够帮助到大家。
@@ -22,7 +33,7 @@ Android 应用的内存优化一直是工程师们关心的主题之一，本文
 
 应用进程对内存的操作都是针对虚拟内存的，操作系统会择机（缺页中断）分配物理内存对应到虚拟内存，所以下文所说的内存都是指虚拟内存。
 一个应用启动后的内存布局如下图：
-![9a1adb5ae8f3dee5f81e4d8e4daa3c10.png](evernotecid://7E82FD8C-3F83-4ED0-85FE-444FDA330599/appyinxiangcom/17779727/ENResource/p1464)@h=400
+![进程内存布局](https://zkwlx.github.io/HiMem/docs/memory1.png)
 其中 .bss .data .text 段是二进制可执行文件加载到内存所占的空间，用户栈由系统控制，运行时堆和内存映射区则是运行时应用动态分配的内存，所以通常来说内存优化主要是针对运行时堆和内存映射区的优化。
 #### 如何分配内存
 应用通过 libc.so 提供的库函数行内存分配，例如：mmap/munmap、malloc/calloc/realloc/free、brk/sbrk 等，而这些库函数又是通过系统调用 mmap/munmap、brk/sbrk 实现。
@@ -216,7 +227,7 @@ HiMem 上线后发现了很多问题，下面找两个典型案例分享下，�
 ##### 案例一：数据库 CursorWIndow
 对数据库的任何读写操作都需要 Cursor 对象，而 Cursor 所查询的数据保存在 CursorWindow 中，CursorWindow 通过 mmap 分配内存，默认 8MB，Cursor close 时会 munmap 这块内存，所以如果没有及时 close，会造成大量的内存泄露。
 请看示例。
-##### 案例二：获取应用列表：
+##### 案例二：获取应用列表
 首先看一个代码示例：
 ``` java
 final PackageManager pm = context.getPackageManager();
