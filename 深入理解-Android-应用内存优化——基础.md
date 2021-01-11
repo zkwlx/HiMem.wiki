@@ -96,3 +96,8 @@ ThreadMapping __allocate_thread_mapping(size_t stack_size, size_t stack_guard_si
 
 第一条不常见，第二条主要是对象泄露和大内存分配导致（一般是大图），我们通过类似 LeakCanary 方案和修改图片库配置来监控和优化。
 而第三条才是目前线上大多数 OOM 异常的原因，收集这些 OOM 的数据发现它们的 Java 堆和 Native 大小都很正常，而虚拟内存大小都接近 4GB，这也从侧面印证了这一结论。虚拟内存实际上是通过 mmap/munmap、malloc/free 系列库函数进行分配和释放的，由此开发了内存监控工具 HiMem。
+#### 参考
+* 《深入理解 Android：Java 虚拟机 ART》
+* 《最强 Android 书 架构大剖析》
+* 《深入理解计算机系统》
+* 《深入 Linux 内核架构》
