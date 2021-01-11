@@ -231,7 +231,7 @@ Java 层获取线程调用栈虽然很方便，但不适合 HiMem，一方面是
 
 
 ##### 日志解析
-拿到 .himem 格式的日志后（其实就是文本格式）需要进行解析，做数据分析最合适的语言自然是 Python，HiMemAnalyzer 用的是个人比较顺手的开源库 [Bokeh](https://github.com/bokeh/bokeh)，详细用法可以参考官方文档。HiMemAnalyzer 还提供了简单的聚类算法，例如 mmap 的 length、proc、flag 参数和堆栈一致就聚成一类。下面根据真是案例详细介绍下。
+拿到 .himem 格式的日志后（其实就是文本格式）需要进行解析，做数据分析最合适的语言自然是 Python，HiMemAnalyzer 用的是个人比较顺手的开源库 [Bokeh](https://github.com/bokeh/bokeh)，详细用法可以参考官方文档。HiMemAnalyzer 还提供了简单的聚类算法，例如 mmap 的 length、proc、flag 参数和堆栈一致就聚成一类。下面根据真实案例详细介绍下。
 #### 案例分析
 HiMem 上线后发现了很多问题，下面找两个典型案例分享下，详细信息请参考：[6.70.0内存分析报告]()。
 ##### 案例一：数据库 CursorWIndow
