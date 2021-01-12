@@ -14,7 +14,7 @@
   * [快速捕获堆栈](#快速捕获堆栈)  
   * [日志解析](#日志解析)  
 * [案例分析](#案例分析)  
-  * [案例一：数据库 CursorWIndow](#案例一：数据库-CursorWIndow)  
+  * [案例一：数据库 CursorWindow](#案例一：数据库-CursorWindow)  
   * [案例二：获取应用列表](#案例二：获取应用列表)
 * [参考](#参考)  
 
@@ -269,9 +269,12 @@ bool Thread::Init(ThreadList* thread_list, JavaVMExt* java_vm, JNIEnvExt* jni_en
 拿到 .himem 格式的日志后（其实就是文本格式）需要进行解析，做数据分析最合适的语言自然是 Python，HiMemAnalyzer 用的是个人比较顺手的开源库 [Bokeh](https://github.com/bokeh/bokeh)，详细用法可以参考官方文档。HiMemAnalyzer 还提供了简单的聚类算法，例如 mmap 的 length、proc、flag 参数和堆栈一致就聚成一类。下面根据真实案例详细介绍下。
 #### 案例分析
 HiMem 上线后发现了很多问题，下面找两个典型案例分享下。
-##### 案例一：数据库 CursorWIndow
+##### 案例一：数据库 CursorWindow
 对数据库的任何读写操作都需要 Cursor 对象，而 Cursor 所查询的数据保存在 CursorWindow 中，CursorWindow 通过 mmap 分配内存，默认 8MB，Cursor close 时会 munmap 这块内存，所以如果没有及时 close，会造成大量的内存泄露。
-请看示例。
+
+<img src="https://zkwlx.github.io/HiMem/docs/case1.png" width="700" alt="案例1" align=center />
+
+图中密集的锯齿线就是 CursorWindow 的创建和销毁，可见 Cursor 的使用是非常频繁的。
 ##### 案例二：获取应用列表
 首先看一个代码示例：
 ``` java
@@ -282,7 +285,10 @@ for (ApplicationInfo packageInfo : packages) {
 }
 ```
 这段逻辑是获取手机所有已安装应用的名字，看似人畜无害实则不然。因为要获取已安装应用的名字，需要将该应用的 base.apk 映射到内存并将其 label 信息解析出来，而映射方式就是 mmap，虽然很快就会 munmap，但内存的波动很大（虚拟内存）。
-请看示例。
+
+<img src="https://zkwlx.github.io/HiMem/docs/case2.png" width="700" alt="案例2" align=center />
+
+图中为了获取 Settings.apk 的名字映射了 60MB 的内存，而大厂的应用都是遍历所有 APK 的操作，细思极恐。
 #### 总结
 到此关于 Android 内存优化的介绍就结束了，总结一句话就是内存优化不只是优化物理内存，还有虚拟内存。
 #### 参考
