@@ -226,14 +226,49 @@ void my_pthread_exit(void *return_value) {
 到此，这两个问题算是比较圆满到的解决了。
 通过 hook 可以得知哪些地址分配或释放了多少内存，但不知道分配来源是哪，所以下一步要做的就是获取分配内存时的调用栈。
 ##### 快速捕获堆栈
-Java 层获取线程调用栈虽然很方便，但不适合 HiMem，一方面是性能原因，虽然获取自己线程的调用栈不用挂起线程（获取其他线程栈就需要挂起），但 mmap 的回调很频繁，而 Java 层又是通过 Native 实现获取调用栈的，所以需要两次 JNI 调用，性能可想而知；另一方面也是最重要的，稳定性很差，在实验中不是递归栈溢出就是段错误。那有没有只在 Native 层就可以获取 Java 栈的方案，Facebook 的 [prolifo](https://github.com/facebookincubator/profilo) 给出了答案。
-在介绍 profilo 的实现原理之前，先看下 ART 是如何实现获取 Java 调用栈的。
+Java 层获取线程调用栈虽然很方便，但不适合 HiMem，一方面是性能原因，虽然获取自己线程的调用栈不用挂起线程（获取其他线程栈就需要挂起），但 mmap 的回调很频繁，而 Java 层又是通过 Native 实现获取调用栈的，所以需要两次 Java 层到 JNI 的调用，性能可想而知；另一方面也是最重要的，稳定性很差，在实验中不是递归栈溢出就是段错误。那有没有只在 Native 层就可以获取 Java 栈的方法，Facebook 的 [prolifo](https://github.com/facebookincubator/profilo) 给出了答案。
+在介绍 profilo 的实现原理之前，先看下 ART 是如何实现获取 Java 调用栈的，我们从 Thread.getStackTrace() 开始：
 
+<img src="https://zkwlx.github.io/HiMem/docs/stackTrace1.png" height="600" alt="jvm 调用流程1" align=center />
 
+从 Java 层一步步走到 JNI 层的 GetThreadStack()，这里会判断获取的是当前线程栈还是其他线程栈，如果是其他线程就需要将目标线程挂起（性能影响很大），然后统一通过 Thread::CreateInternalStackTrace() 获取调用栈，继续往下：
+
+<img src="https://zkwlx.github.io/HiMem/docs/stackTrace2.png" width="700" alt="jvm 调用流程2" align=center />
+
+核心实现在 StackVisitor::WalkStack() 中，WalkStack() 中通过 Thread 对象获取当前线程的 ManagedStack，ManagedStack 是一个单链表，它保存了当前的 ShadowFrame（解释执行） 或者 QuickFrame（AOT 执行） 栈指针，先依次遍历 ManagedStack 链表，然后遍历其内部的 ShadowFrame 或者 QuickFrame 就能够得到一个 ArtMethod 数组（即调用栈），ManagedStack 的遍历过程如下图：
+
+<img src="https://zkwlx.github.io/HiMem/docs/stackTrace3.jpg" width="700" alt="图片来源 Android 开发高手课" align=center />
+
+之后将 ArtMethod 数组转换成 StackTraceElement 数组并返回给调用者。
+
+到此，Java 层的调用栈捕获原理分析完了，那么 profilo 是怎么实现纯 C 层且无需暂停目标线程就可以获取调用栈的，通过之前 Java 层的分析得知，持有调用栈的入口是 ManagedStack，所以理论上只要能够拿到 ManagedStack 的指针，就可以在 C 层遍历出调用栈，而 ManagedStack 是在 Thread 中持有的，所以首先要解决的是如何得到当前线程的 C 层 Thread 对象，再快速回顾下线程创建的源码：
+``` cpp
+void Thread::CreateNativeThread(JNIEnv* env, jobject java_peer, size_t stack_size, bool is_daemon) {
+    pthread_create_result = pthread_create(&new_pthread, &attr, Thread::CreateCallback, child_thread);
+...
+}
+// ⬇️
+void* Thread::CreateCallback(void* arg) {
+    CHECK(self->Init(runtime->GetThreadList(), runtime->GetJavaVM(), self->tlsPtr_.tmp_jni_env));
+...
+}
+// ⬇️
+bool Thread::Init(ThreadList* thread_list, JavaVMExt* java_vm, JNIEnvExt* jni_env_ext) {
+#ifdef __BIONIC__
+  __get_tls()[TLS_SLOT_ART_THREAD_SELF] = this;
+#else
+  Thread::self_tls_ = this;
+...
+}
+```
+子线程创建后会回调其 Thread::Init() 方法，Init() 方法中通过 `__get_tls()[TLS_SLOT_ART_THREAD_SELF]` 保存对 Thread 的引用，是不是有些眼熟，之前 hook pthread_exit 时就用到过 __get_tls，只不过当时用到的索引是 TLS_SLOT_THREAD_ID = 1，而这次的索引是 TLS_SLOT_ART_THREAD_SELF = 7。
+所以以同样的方式可以拿到 Thread 对象的指针，但新的问题来了，上文所涉及到的对象包括 Thread、ManagedStack、ArtMethod 等都是隐藏的（没有在 ndk 中提供），我们已经得到 Thread 对象的指针，有什么办法解析里面的内容吗，聪明的你可能已经发现这个情景和之前 hook pthread_exit 时遇到的问题一样，没错，profilo 也是通过指针偏移的方式解析 Thread、ManagedStack 等类从而得到堆栈数据的，但由于这些类的复杂度比 pthread_internal_t 高出许多，实现起来非常繁杂枯燥，并且不同系统版本的类结构有所不同，所以 profilo 只提供了 Android 5.0~9.0 的实现。细节就不在这里列出了，感兴趣的同学可以参考 [9.0 的实现](https://github.com/facebookincubator/profilo/blob/master/cpp/profiler/unwindc/android_900/arm/unwinder.h#L680)。
+
+如此一来，我们通过 HiMem 就可以拿到应用运行时内存分配和调用栈的日志了，为了方便分析，还开发了日志解析模块 HiMemAnalyzer。
 ##### 日志解析
 拿到 .himem 格式的日志后（其实就是文本格式）需要进行解析，做数据分析最合适的语言自然是 Python，HiMemAnalyzer 用的是个人比较顺手的开源库 [Bokeh](https://github.com/bokeh/bokeh)，详细用法可以参考官方文档。HiMemAnalyzer 还提供了简单的聚类算法，例如 mmap 的 length、proc、flag 参数和堆栈一致就聚成一类。下面根据真实案例详细介绍下。
 #### 案例分析
-HiMem 上线后发现了很多问题，下面找两个典型案例分享下，详细信息请参考：[6.70.0内存分析报告]()。
+HiMem 上线后发现了很多问题，下面找两个典型案例分享下。
 ##### 案例一：数据库 CursorWIndow
 对数据库的任何读写操作都需要 Cursor 对象，而 Cursor 所查询的数据保存在 CursorWindow 中，CursorWindow 通过 mmap 分配内存，默认 8MB，Cursor close 时会 munmap 这块内存，所以如果没有及时 close，会造成大量的内存泄露。
 请看示例。
@@ -246,7 +281,7 @@ for (ApplicationInfo packageInfo : packages) {
     String name = packageInfo.loadLabel(pm).toString();
 }
 ```
-这段逻辑是获取手机所有已安装应用的名字，看似人畜无害实则不然。因为要获取已安装应用的名字，需要将该应用的 base.apk 映射到内存并将其 label 信息解析出来，而映射方式就是 mmap，虽然很快就会 munmap，但内存的波动很大。
+这段逻辑是获取手机所有已安装应用的名字，看似人畜无害实则不然。因为要获取已安装应用的名字，需要将该应用的 base.apk 映射到内存并将其 label 信息解析出来，而映射方式就是 mmap，虽然很快就会 munmap，但内存的波动很大（虚拟内存）。
 请看示例。
 #### 总结
 到此关于 Android 内存优化的介绍就结束了，总结一句话就是内存优化不只是优化物理内存，还有虚拟内存。
