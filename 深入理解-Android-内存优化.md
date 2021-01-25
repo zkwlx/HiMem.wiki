@@ -265,6 +265,12 @@ bool Thread::Init(ThreadList* thread_list, JavaVMExt* java_vm, JNIEnvExt* jni_en
 子线程创建后会回调其 Thread::Init() 方法，Init() 方法中通过 `__get_tls()[TLS_SLOT_ART_THREAD_SELF]` 保存对 Thread 的引用，是不是有些眼熟，之前 hook pthread_exit 时就用到过 __get_tls，只不过当时用到的索引是 TLS_SLOT_THREAD_ID = 1，而这次的索引是 TLS_SLOT_ART_THREAD_SELF = 7。
 所以以同样的方式可以拿到 Thread 对象的指针，但新的问题来了，上文所涉及到的对象包括 Thread、ManagedStack、ArtMethod 等都是隐藏的（没有在 ndk 中提供），我们已经得到 Thread 对象的指针，有什么办法解析里面的内容吗，聪明的你可能已经发现这个情景和之前 hook pthread_exit 时遇到的问题一样，没错，profilo 也是通过指针偏移的方式解析 Thread、ManagedStack 等类从而得到堆栈数据的，但由于这些类的复杂度比 pthread_internal_t 高出许多，实现起来非常繁杂枯燥，并且不同系统版本的类结构有所不同，所以 profilo 只提供了 Android 5.0~9.0 的实现。细节就不在这里列出了，感兴趣的同学可以参考 [9.0 的实现](https://github.com/facebookincubator/profilo/blob/master/cpp/profiler/unwindc/android_900/arm/unwinder.h#L680)。
 
+Profilo 的这个实现性能非常好，可以看下测试数据：
+
+<img src="https://zkwlx.github.io/HiMem/docs/stack_vs.png" width="900" alt="耗时性能对比" align=center />
+
+上图的数据是两次 Java 常规获取堆栈方式和两次 Profilo 获取堆栈方式的每次耗时，单位是纳秒。
+
 如此一来，我们通过 HiMem 就可以拿到应用运行时内存分配和调用栈的日志了，为了方便分析，还开发了日志解析模块 HiMemAnalyzer。
 ##### 日志解析
 拿到 .himem 格式的日志后（其实就是文本格式）需要进行解析，做数据分析最合适的语言自然是 Python，HiMemAnalyzer 用的是个人比较顺手的开源库 [Bokeh](https://github.com/bokeh/bokeh)，详细用法可以参考官方文档。HiMemAnalyzer 还提供了简单的聚类算法，例如 mmap 的 length、proc、flag 参数和堆栈一致就聚成一类。下面根据真实案例详细介绍下。
